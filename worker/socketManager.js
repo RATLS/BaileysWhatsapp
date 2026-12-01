@@ -3,6 +3,7 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   isJidGroup,
   isJidBroadcast,
   isJidNewsletter,
@@ -255,6 +256,14 @@ async function logMessage(clientId, entry) {
   }
 }
 
+async function getWaVersion() {
+  const web = await fetchLatestWaWebVersion()
+  if (web.isLatest) return web.version
+  const repo = await fetchLatestBaileysVersion()
+  warn(`⚠️ WA Web version lookup failed (${web.error?.message}); using ${repo.version.join(".")}`)
+  return repo.version
+}
+
 async function initClient(clientId) {
 
   if (initializingClients.has(clientId)) {
@@ -276,7 +285,7 @@ async function initClient(clientId) {
 
     const { state, saveCreds } = await useMultiFileAuthState(sessionPath)
 
-    const { version } = await fetchLatestBaileysVersion()
+    const version = await getWaVersion()
 
     const sock = makeWASocket({
       auth: state,

@@ -123,7 +123,8 @@ function createSocketManagerHarness({ sendShouldFail = true } = {}) {
       makeWASocket: makeFakeSocket,
       useMultiFileAuthState: async () => ({ state: {}, saveCreds() {} }),
       DisconnectReason: { loggedOut: 401 },
-      fetchLatestBaileysVersion: async () => ({ version: [1, 2, 3], isLatest: true })
+      fetchLatestBaileysVersion: async () => ({ version: [1, 2, 3], isLatest: true }),
+      fetchLatestWaWebVersion: async () => ({ version: [1, 2, 3], isLatest: true })
     },
     pino: () => ({ child() { return {} } }),
     "./sessionUtils": {
