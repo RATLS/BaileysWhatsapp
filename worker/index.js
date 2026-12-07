@@ -92,6 +92,13 @@ const { info, error } = require("./logger")
 
 const HEARTBEAT_FILE = "/tmp/worker-heartbeat"
 
+// A failed promise inside a dependency (e.g. Baileys unable to decrypt one
+// client's frame) must not stop every client. Log it and keep running; a
+// socket left broken stops receiving and is closed by Baileys' keep-alive.
+process.on("unhandledRejection", (reason) => {
+  error("❌ Unhandled rejection (worker kept running):", reason && reason.stack ? reason.stack : reason)
+})
+
 // Two liveness signals: a file for the Docker HEALTHCHECK and a Redis key
 // (wa:health:worker) for the alerter. Neither may ever throw.
 function beat() {
