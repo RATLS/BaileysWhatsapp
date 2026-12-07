@@ -4,7 +4,8 @@ const assert = require("node:assert/strict")
 
 const { loadWithMocks, clearModule } = require("../../test/loadWithMocks")
 
-function createSocketManagerHarness({ sendShouldFail = true } = {}) {
+function createSocketManagerHarness({ sendShouldFail = true, waWeb, waRepo } = {}) {
+  const kv = new Map()
   const stateTransitions = []
   const clearedSessions = []
   const redisInstances = []
@@ -57,7 +58,8 @@ function createSocketManagerHarness({ sendShouldFail = true } = {}) {
       return 1
     }
 
-    async set() {
+    async set(key, value) {
+      kv.set(key, value)
       return "OK"
     }
 
@@ -66,8 +68,8 @@ function createSocketManagerHarness({ sendShouldFail = true } = {}) {
       return 1
     }
 
-    async get() {
-      return null
+    async get(key) {
+      return kv.has(key) ? kv.get(key) : null
     }
 
     async brpop() {
@@ -123,8 +125,8 @@ function createSocketManagerHarness({ sendShouldFail = true } = {}) {
       makeWASocket: makeFakeSocket,
       useMultiFileAuthState: async () => ({ state: {}, saveCreds() {} }),
       DisconnectReason: { loggedOut: 401 },
-      fetchLatestBaileysVersion: async () => ({ version: [1, 2, 3], isLatest: true }),
-      fetchLatestWaWebVersion: async () => ({ version: [1, 2, 3], isLatest: true })
+      fetchLatestBaileysVersion: waRepo || (async () => ({ version: [1, 2, 3], isLatest: true })),
+      fetchLatestWaWebVersion: waWeb || (async () => ({ version: [1, 2, 3], isLatest: true }))
     },
     pino: () => ({ child() { return {} } }),
     "./sessionUtils": {
@@ -181,6 +183,7 @@ function createSocketManagerHarness({ sendShouldFail = true } = {}) {
 
   return {
     socketManager,
+    kv,
     stateTransitions,
     clearedSessions,
     redisInstances,
@@ -438,4 +441,56 @@ test("sender-loop retries by re-queueing when send fails after dequeue", async (
       files: []
     })
   }])
+})
+
+test("WA version: concurrent callers share one lookup and later calls reuse it", async (t) => {
+  let webCalls = 0
+  const harness = createSocketManagerHarness({
+    waWeb: async () => {
+      webCalls += 1
+      return { version: [2, 3000, 42], isLatest: true }
+    }
+  })
+  t.after(() => harness.restore())
+  const { getWaVersion } = harness.socketManager._test
+
+  const versions = await Promise.all(Array.from({ length: 40 }, () => getWaVersion()))
+  assert.ok(versions.every((v) => v.join(".") === "2.3000.42"))
+  assert.deepEqual(await getWaVersion(), [2, 3000, 42])
+  assert.equal(webCalls, 1)
+  assert.equal(harness.kv.get("wa:config:waVersion"), JSON.stringify([2, 3000, 42]))
+})
+
+test("WA version: a failed lookup uses the last good version from Redis and is not retried at once", async (t) => {
+  let webCalls = 0
+  let repoCalls = 0
+  const harness = createSocketManagerHarness({
+    waWeb: async () => {
+      webCalls += 1
+      return { version: [2, 3000, 1], isLatest: false, error: { message: "Too Many Requests" } }
+    },
+    waRepo: async () => {
+      repoCalls += 1
+      return { version: [2, 3000, 1], isLatest: false }
+    }
+  })
+  t.after(() => harness.restore())
+  harness.kv.set("wa:config:waVersion", JSON.stringify([2, 3000, 99]))
+  const { getWaVersion } = harness.socketManager._test
+
+  assert.deepEqual(await getWaVersion(), [2, 3000, 99])
+  assert.deepEqual(await getWaVersion(), [2, 3000, 99])
+  assert.equal(webCalls, 1)
+  assert.equal(repoCalls, 0)
+})
+
+test("WA version: with no good version saved, a failed lookup falls back to Baileys", async (t) => {
+  const harness = createSocketManagerHarness({
+    waWeb: async () => ({ version: [2, 3000, 1], isLatest: false, error: { message: "Too Many Requests" } }),
+    waRepo: async () => ({ version: [2, 3000, 7], isLatest: true })
+  })
+  t.after(() => harness.restore())
+
+  assert.deepEqual(await harness.socketManager._test.getWaVersion(), [2, 3000, 7])
+  assert.equal(harness.kv.has("wa:config:waVersion"), false)
 })

@@ -212,6 +212,7 @@ Must remain true unless explicitly approved otherwise:
 - `wa:events:stream`
 - `wa:events:dlq`
 - `wa:config:sendDelay`
+- `wa:config:waVersion` — JSON `[2, 3000, n]`, last WhatsApp Web version that a lookup returned; written by the worker
 - `wa:msglog:<clientId>` — Redis sorted set; score = Unix ms timestamp; member = JSON `{ phoneNumber, sentAt, status, text, fileCount, failReason? }`; entries older than 7 days are trimmed inline on each write; NOT deleted on client delete
 - `wa:clients:env` — Redis hash `clientId -> dev|test|uat|prod`; set once by the API; deleted on client delete
 - `wa:clients:envMismatch` — Redis hash `clientId -> comma-separated other envs`; warning only; deleted on client delete or manual env set

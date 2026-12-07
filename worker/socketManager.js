@@ -44,6 +44,9 @@ const DEFAULT_SEND_DELAY_MAX_MS = 8000
 const MIN_ALLOWED_SEND_DELAY_MS = 500
 const MAX_ALLOWED_SEND_DELAY_MS = 120000
 const MSGLOG_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+const WA_VERSION_KEY = "wa:config:waVersion"
+const WA_VERSION_TTL_MS = 6 * 60 * 60 * 1000
+const WA_VERSION_RETRY_MS = 5 * 60 * 1000
 
 // Separate Redis connections to prevent blocking
 const redis = new Redis({
@@ -256,12 +259,49 @@ async function logMessage(clientId, entry) {
   }
 }
 
-async function getWaVersion() {
+// One shared lookup, reused for hours: asking on every reconnect gets us
+// rate-limited, and the bundled fallback version goes out of date.
+let waVersion = null // { version, checkedAt, ok }
+let waVersionLookup = null
+
+async function loadSavedWaVersion() {
+  try {
+    const saved = JSON.parse(await redis.get(WA_VERSION_KEY))
+    return Array.isArray(saved) ? saved : null
+  } catch {
+    return null
+  }
+}
+
+async function lookupWaVersion() {
   const web = await fetchLatestWaWebVersion()
-  if (web.isLatest) return web.version
-  const repo = await fetchLatestBaileysVersion()
-  warn(`⚠️ WA Web version lookup failed (${web.error?.message}); using ${repo.version.join(".")}`)
-  return repo.version
+  if (web.isLatest) {
+    waVersion = { version: web.version, checkedAt: Date.now(), ok: true }
+    redis.set(WA_VERSION_KEY, JSON.stringify(web.version)).catch((err) => {
+      warn(`⚠️ Failed to save WA version: ${err.message}`)
+    })
+    return web.version
+  }
+
+  let version = waVersion?.version || await loadSavedWaVersion()
+  let source = "last good"
+  if (!version) {
+    const repo = await fetchLatestBaileysVersion()
+    version = repo.version
+    source = repo.isLatest ? "Baileys repo" : `bundled (repo lookup failed: ${repo.error?.message})`
+  }
+  warn(`⚠️ WA Web version lookup failed (${web.error?.message}); using ${source} ${version.join(".")}`)
+  waVersion = { version, checkedAt: Date.now(), ok: false }
+  return version
+}
+
+async function getWaVersion() {
+  const age = waVersion ? Date.now() - waVersion.checkedAt : Infinity
+  if (age < (waVersion?.ok ? WA_VERSION_TTL_MS : WA_VERSION_RETRY_MS)) return waVersion.version
+  if (!waVersionLookup) {
+    waVersionLookup = lookupWaVersion().finally(() => { waVersionLookup = null })
+  }
+  return waVersionLookup
 }
 
 async function initClient(clientId) {
@@ -741,6 +781,7 @@ module.exports = {
   deleteClient,
   reassertClientStates,
   _test: {
+    getWaVersion,
     resetState() {
       sockets.clear()
       connectedClients.clear()
