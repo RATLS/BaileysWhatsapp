@@ -334,7 +334,6 @@ async function initClient(clientId) {
       userDevicesCache: new BoundedCache(200),
       callOfferCache: new BoundedCache(50),
       mediaCache: new BoundedCache(50),
-      printQRInTerminal: false,
       markOnlineOnConnect: false,
       emitOwnEvents: false,
       fireInitQueries: false,
