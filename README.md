@@ -538,7 +538,7 @@ This means messages can safely be queued before a client has ever connected.
 
 If sending fails after dequeue:
 
-- the raw job is pushed back to the same queue using `RPUSH`
+- the job is pushed back to the same queue using `RPUSH`: unchanged if nothing was sent, or with `sentParts` set if some parts were already sent
 - the worker sleeps for 3 seconds
 - the item is retried later
 
@@ -579,6 +579,8 @@ Rules:
 - one image or video can carry the text as a caption
 - one document or audio file is sent first; if text exists and cannot be captioned, text is sent as a second message
 - multiple files are sent one-by-one, then trailing text is sent afterward
+- a job is sent as an ordered list of parts; if a part fails, the error carries `sentParts` and the retry starts from that part, so earlier parts are not sent again
+- all parts are built before anything is sent, so an invalid file fails the job without a partial send
 
 Media type handling:
 

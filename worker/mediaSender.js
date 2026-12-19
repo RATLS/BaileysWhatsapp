@@ -1,36 +1,24 @@
 async function sendMessageWithMedia(sock, jid, payload) {
-  const { text, files = [] } = payload
-
-  // TEXT ONLY
-  if (!files.length) {
-    if (!text) return
-    await sock.sendMessage(jid, { text })
-    return
-  }
-
-  // SINGLE files
-  if (files.length === 1) {
-    const m = files[0]
-
-    const canCaption = canUseCaption(m.mimeType)
-    const message = buildMediaMessage(m, canCaption ? text : undefined)
-    await sock.sendMessage(jid, message)
-
-    if (text && !canCaption) {
-      await sock.sendMessage(jid, { text })
+  const parts = buildParts(payload)
+  let sent = payload.sentParts || 0
+  try {
+    for (; sent < parts.length; sent++) {
+      await sock.sendMessage(jid, parts[sent])
     }
-    return
+  } catch (err) {
+    err.sentParts = sent
+    throw err
   }
+}
 
-  // MULTIPLE files
-  for (const m of files) {
-    const message = buildMediaMessage(m)
-    await sock.sendMessage(jid, message)
+function buildParts({ text, files = [] }) {
+  if (!files.length) return text ? [{ text }] : []
+  if (files.length === 1 && canUseCaption(files[0].mimeType)) {
+    return [buildMediaMessage(files[0], text)]
   }
-
-  if (text) {
-    await sock.sendMessage(jid, { text })
-  }
+  const parts = files.map((m) => buildMediaMessage(m))
+  if (text) parts.push({ text })
+  return parts
 }
 
 function canUseCaption(mimeType = "") {

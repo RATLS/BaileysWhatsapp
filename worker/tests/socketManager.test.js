@@ -4,7 +4,7 @@ const assert = require("node:assert/strict")
 
 const { loadWithMocks, clearModule } = require("../../test/loadWithMocks")
 
-function createSocketManagerHarness({ sendShouldFail = true, waWeb, waRepo } = {}) {
+function createSocketManagerHarness({ sendShouldFail = true, failSentParts, waWeb, waRepo } = {}) {
   const kv = new Map()
   const stateTransitions = []
   const clearedSessions = []
@@ -153,7 +153,9 @@ function createSocketManagerHarness({ sendShouldFail = true, waWeb, waRepo } = {
       async sendMessageWithMedia(sock, jid, payload) {
         sentMessages.push({ sock, jid, payload })
         if (sendShouldFail) {
-          throw new Error("send failed")
+          const err = new Error("send failed")
+          if (failSentParts) err.sentParts = failSentParts
+          throw err
         }
         if (stopLoopAfterSend) {
           stopLoopAfterSend()
@@ -441,6 +443,22 @@ test("sender-loop retries by re-queueing when send fails after dequeue", async (
       files: []
     })
   }])
+})
+
+test("sender-loop saves sentParts in the re-queued job after a partial send", async (t) => {
+  const harness = createSocketManagerHarness({ failSentParts: 1 })
+  t.after(() => harness.restore())
+
+  harness.socketManager._test.resetState()
+
+  const originalSetTimeout = global.setTimeout
+  global.setTimeout = (fn) => { fn(); return 0 }
+  t.after(() => { global.setTimeout = originalSetTimeout })
+
+  harness.socketManager._test.setConnectedSocket("client-1", { id: "sock-1" })
+  await harness.socketManager.startSenderLoop("client-1")
+
+  assert.equal(JSON.parse(harness.getRequeued()[0].value).sentParts, 1)
 })
 
 test("WA version: concurrent callers share one lookup and later calls reuse it", async (t) => {

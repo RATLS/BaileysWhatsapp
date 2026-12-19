@@ -654,17 +654,20 @@ async function startSenderLoop(clientId) {
           fileCount: Array.isArray(payload.files) ? payload.files.length : 0
         })
       } catch (sendErr) {
+        const sentParts = sendErr && sendErr.sentParts
+        const reason = (sendErr && sendErr.message ? sendErr.message : String(sendErr)) +
+          (sentParts ? ` (${sentParts} parts sent)` : "")
         await logMessage(clientId, {
           phoneNumber: loggedNumber,
           sentAt: Date.now(),
           status: "failed",
           text: payload.text || null,
           fileCount: Array.isArray(payload.files) ? payload.files.length : 0,
-          failReason: sendErr && sendErr.message ? sendErr.message : String(sendErr)
+          failReason: reason
         })
-        clientLog(clientId, "error", `❌ Send failed, re-queueing: ${sendErr && sendErr.message ? sendErr.message : sendErr}`)
+        clientLog(clientId, "error", `❌ Send failed, re-queueing: ${reason}`)
         // Push back to the right so it stays the next item to retry (FIFO-safe retry).
-        await queueRedis.rpush(`wa:pending:${clientId}`, raw)
+        await queueRedis.rpush(`wa:pending:${clientId}`, sentParts ? JSON.stringify({ ...payload, sentParts }) : raw)
         await sleep(3000)
         continue
       }

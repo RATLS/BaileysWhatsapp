@@ -262,6 +262,7 @@ When changing queue/state/event behavior:
   - worker disconnect handling for `401`, `405`, `408`, `428`, ordinary disconnect retries, retry-cap persistence, sender-loop requeue behavior, and startup rehydration
   - message log write on successful send and on failure (including `failReason`)
   - message log errors do not block delivery or requeue
+  - media send order, captions, and resuming partial sends via `sentParts`
   - message log API: pagination, limit clamping, `before` cursor, field shapes, malformed-entry handling
   - queue `offset` paging, `/debug/queue-counts`
   - environment labels: detection, label-once, mismatch, ignored callers, error swallowing, manual routes, delete cleanup, websocket tagging
